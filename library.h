@@ -112,5 +112,7 @@ int filling_TOF(const char *txt_filename);
 long binsearch(t_TOF **F, t_rec val, int *found, long *i, int *j, t_block *buf, long *block_in_MM);
 long insert_n_LnOF(FILE *f_txt, long n);
 void display_TOF_with_LnOF();
+long updateExistingRating(T_LnOF **g, t_TOF **f, int rating, t_rec rec_to_change, t_block *buf, long *block_in_MM);
+void test_update();
 
 #endif

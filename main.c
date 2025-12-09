@@ -48,6 +48,7 @@ int main()
     // Step 3: Display the results
     printf("\n=== STEP 3: DISPLAYING RESULTS ===\n");
     display_TOF_with_LnOF();
+    test_update();
 
     return 0;
 }

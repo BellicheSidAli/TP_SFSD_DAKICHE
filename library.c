@@ -804,3 +804,106 @@ void display_TOF_with_LnOF()
   TOF_close(f);
   LnOF_close(g);
 }
+
+long updateExistingRating(T_LnOF **g, t_TOF **f, int rating, t_rec rec_to_change, t_block *buf, long *block_in_MM)
+{
+  int found;
+  long i;
+  int j;
+  T_LnOF_Block buf_lnof;
+  binsearch(f, rec_to_change, &found, &i, &j, buf, block_in_MM);
+  if (found)
+  {
+    // FIXED: Ensure block is loaded
+    if (i != *block_in_MM)
+    {
+      TOF_readBlock(*f, i, buf);
+      *block_in_MM = i;
+    }
+    // Record found, update the rating
+    t_rec *rec = &buf->tab[j];
+    rec->Rating = rating;
+
+    // Write back the updated block
+    TOF_writeBlock(*f, i, buf);
+
+    printf("Updated record: FromStudentId=%d, ToStudentId=%d, New Rating=%d\n",
+           rec->FromStudentId, rec->ToStudentId, rec->Rating);
+
+    return 1; // Update successful
+  }
+  else
+  {
+    if (i != *block_in_MM)
+    {
+      TOF_readBlock(*f, i, buf);
+      *block_in_MM = i;
+    }
+    long lnof_block = buf->link;
+    if (buf->link == -1)
+    {
+      printf("Record not found: FromStudentId=%d, ToStudentId=%d, Timestamp=%d\n",
+             rec_to_change.FromStudentId, rec_to_change.ToStudentId,
+             rec_to_change.Timestamp);
+      return 0; // No overflow, record doesn't exist
+    }
+    LnOF_readBlock(*g, lnof_block, &buf_lnof);
+    while (lnof_block != -1)
+    {
+      for (int k = 0; k < buf_lnof.nb; k++)
+      {
+        if (buf_lnof.tab[k].FromStudentId == rec_to_change.FromStudentId &&
+            buf_lnof.tab[k].ToStudentId == rec_to_change.ToStudentId && buf_lnof.tab[k].Timestamp == rec_to_change.Timestamp)
+        {
+          // Record found in LnOF, update the rating
+          buf_lnof.tab[k].Rating = rating;
+
+          // Write back the updated LnOF block
+          LnOF_writeBlock(*g, lnof_block, &buf_lnof);
+
+          printf("Updated record in LnOF: FromStudentId=%d, ToStudentId=%d, New Rating=%d\n",
+                 buf_lnof.tab[k].FromStudentId, buf_lnof.tab[k].ToStudentId, buf_lnof.tab[k].Rating);
+
+          return 1; // Update successful
+        }
+      }
+      lnof_block = buf_lnof.nextBlock;
+      if (lnof_block != -1)
+      {
+        LnOF_readBlock(*g, lnof_block, &buf_lnof);
+      }
+    }
+  }
+  return 0;
+}
+void test_update()
+{
+  t_TOF *f = NULL;
+  T_LnOF *g = NULL;
+  t_block buf;
+  long block_in_MM = -1;
+
+  TOF_open(&f, "TOF_file.bin", 'E');
+  LnOF_open(&g, "LnOF_file.bin", 'E');
+
+  // Example: Update rating for student 1 -> 3 at timestamp 920588400
+  t_rec rec_to_update;
+  rec_to_update.FromStudentId = 1;
+  rec_to_update.ToStudentId = 3;
+  rec_to_update.Timestamp = 920588400;
+
+  long result = updateExistingRating(&g, &f, 5, rec_to_update, &buf, &block_in_MM);
+
+  if (result)
+  {
+    printf("Rating updated successfully!\n");
+  }
+  else
+  {
+    printf("Failed to update rating.\n");
+  }
+
+  TOF_close(f);
+  LnOF_close(g);
+}
+
