@@ -114,5 +114,6 @@ long insert_n_LnOF(FILE *f_txt, long n);
 void display_TOF_with_LnOF();
 long updateExistingRating(T_LnOF **g, t_TOF **f, int rating, t_rec rec_to_change, t_block *buf, long *block_in_MM);
 void test_update();
+long list_all_friends(t_TOF **f, T_LnOF **g, t_rec **records_friends, int student_id, t_block *buf, long *block_in_MM);
 
 #endif

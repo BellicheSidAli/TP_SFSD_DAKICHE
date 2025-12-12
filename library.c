@@ -95,7 +95,7 @@ long getHeader(t_TOF *F, char *hname)
 }
 void LnOF_open(T_LnOF **F, char *fname, char mode)
 {
-  *F = malloc(sizeof(T_LnOF_Block));
+  *F = malloc(sizeof(T_LnOF));
   if (mode == 'E' || mode == 'e')
   {
     // openning an existing TOF file ...
@@ -362,9 +362,9 @@ int compare_records(const void *a, const void *b)
     return 1;
 
   // IMPORTANT: Sort by Timestamp too!
-  if (rec_a->Timestamp < rec_b->Timestamp)
-    return -1;
   if (rec_a->Timestamp > rec_b->Timestamp)
+    return -1;
+  if (rec_a->Timestamp < rec_b->Timestamp)
     return 1;
 
   return 0;
@@ -907,3 +907,148 @@ void test_update()
   LnOF_close(g);
 }
 
+long list_all_friends(t_TOF **f, T_LnOF **g, t_rec **records_friends, int student_id, t_block *buf, long *block_in_MM)
+{
+  T_LnOF_Block buf_lnof;
+  if (!records_friends)
+  {
+    printf("Memory allocation failed\n");
+    return -1;
+  }
+
+  long total_friends = 0;
+  long total_blocks = getHeader(*f, "nBlock");
+
+  // Binary search for approximate starting position
+  t_rec search_key = {student_id, 0, 0, 0};
+  int found;
+  long block_num;
+  int pos;
+  binsearch(f, search_key, &found, &block_num, &pos, buf, block_in_MM);
+
+  // Validate block_num
+  if (block_num < 1)
+    block_num = 1;
+  if (block_num > total_blocks)
+    block_num = total_blocks;
+
+  // Scan backwards to find true start
+  long start_block = block_num;
+  while (start_block > 1)
+  {
+    TOF_readBlock(*f, start_block - 1, buf);
+
+    int found_in_prev = 0;
+    for (int j = 0; j < buf->nb; j++)
+    {
+      if (buf->tab[j].FromStudentId == student_id)
+      {
+        found_in_prev = 1;
+        break;
+      }
+      else if (buf->tab[j].FromStudentId > student_id)
+      {
+        break;
+      }
+    }
+
+    // ALSO check overflow when scanning backwards
+    if (!found_in_prev && buf->link != -1)
+    {
+      long lnof_block = buf->link;
+      while (lnof_block != -1)
+      {
+        LnOF_readBlock(*g, lnof_block, &buf_lnof);
+        for (int k = 0; k < buf_lnof.nb; k++)
+        {
+          if (buf_lnof.tab[k].FromStudentId == student_id)
+          {
+            found_in_prev = 1;
+            break;
+          }
+        }
+        if (found_in_prev)
+          break;
+        lnof_block = buf_lnof.nextBlock;
+      }
+    }
+
+    if (found_in_prev)
+      start_block--;
+    else
+      break;
+  }
+
+  // Now scan forward from start_block
+  for (long i = start_block; i <= total_blocks; i++)
+  {
+    TOF_readBlock(*f, i, buf);
+    *block_in_MM = i;
+
+    int stop_scanning = 0;
+
+    // Check main block
+    for (int j = 0; j < buf->nb; j++)
+    {
+      if (buf->tab[j].FromStudentId == student_id && buf->del[j] != '*')
+      {
+        // ✅ ONLY count as friend if rating > 0
+        if (buf->tab[j].Rating > 0)
+        {
+          (*records_friends)[total_friends++] = buf->tab[j];
+        }
+      }
+      else if (buf->tab[j].FromStudentId > student_id)
+      {
+        stop_scanning = 1;
+        break;
+      }
+    }
+
+    // ALWAYS check overflow chains
+    if (buf->link != -1)
+    {
+      long lnof_block = buf->link;
+      while (lnof_block != -1)
+      {
+        LnOF_readBlock(*g, lnof_block, &buf_lnof);
+        for (int k = 0; k < buf_lnof.nb; k++)
+        {
+          if (buf_lnof.tab[k].FromStudentId == student_id)
+          {
+            // ✅ ONLY count as friend if rating > 0
+            if (buf_lnof.tab[k].Rating > 0)
+            {
+              (*records_friends)[total_friends++] = buf_lnof.tab[k];
+            }
+          }
+        }
+        lnof_block = buf_lnof.nextBlock;
+      }
+    }
+
+    if (stop_scanning)
+      break;
+  }
+
+  // Print results
+  printf("\n=== FRIENDS OF STUDENT %d ===\n", student_id);
+  if (total_friends == 0)
+  {
+    printf("No friends found (no positive ratings)\n");
+  }
+  else
+  {
+    for (long i = 0; i < total_friends; i++)
+    {
+      qsort(*records_friends, total_friends, sizeof(t_rec), compare_records);
+      printf("To: %d, Rating: %+d, Timestamp: %d\n", // ✅ Use %+d to show + sign
+             (*records_friends)[i].ToStudentId,
+             (*records_friends)[i].Rating,
+             (*records_friends)[i].Timestamp);
+    }
+  }
+  printf("Total friends found: %ld\n\n", total_friends);
+
+  return total_friends;
+}
